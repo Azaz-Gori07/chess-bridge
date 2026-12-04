@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Chess Bridge",
+  "version": "1.0.0",
+  "description": "Stockfish-powered move suggester for learning chess. Manual play only.",
+  "permissions": [
+    "storage",
+    "offscreen",
+    "sidePanel",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.chess.com/*",
+    "https://lichess.org/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.chess.com/*",
+        "https://lichess.org/*"
+      ],
+      "js": ["lib/chess.min.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "action": {
+    "default_title": "Open Chess Bridge"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["stockfish.js", "stockfish.wasm"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

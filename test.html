@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Chess Bridge — Dependency Test</title>
+  <style>
+    body { font-family: monospace; padding: 20px; background: #111; color: #eee; }
+    #log { white-space: pre-wrap; }
+    .ok { color: #4f4; }
+    .err { color: #f44; }
+  </style>
+</head>
+<body>
+<h2>Chess Bridge — Dependency Smoke Test</h2>
+<pre id="log"></pre>
+<script src="lib/chess.min.js"></script>
+<script>
+const logEl = document.getElementById('log');
+function log(msg, cls) {
+  const span = document.createElement('span');
+  if (cls) span.className = cls;
+  span.textContent = msg + '\n';
+  logEl.appendChild(span);
+  console.log(msg);
+}
+
+async function run() {
+  // Test 1: chess.js
+  try {
+    const game = new Chess();
+    game.move('e4');
+    game.move('e5');
+    log('OK chess.js loaded. FEN: ' + game.fen(), 'ok');
+  } catch (e) {
+    log('FAIL chess.js: ' + e.message, 'err');
+    return;
+  }
+
+  // Test 2: Stockfish worker
+  log('Starting Stockfish worker...');
+  let resolved = false;
+  let gotUciOk = false;
+
+  const sf = new Worker('stockfish.js');
+  sf.onerror = (e) => log('FAIL Stockfish worker error: ' + e.message, 'err');
+
+  sf.onmessage = (e) => {
+    const msg = typeof e === 'string' ? e : e.data;
+    if (typeof msg !== 'string') return;
+    if (msg === 'uciok') {
+      gotUciOk = true;
+      log('OK UCI handshake', 'ok');
+    }
+    if (msg.startsWith('info depth 12')) {
+      log('  ' + msg.slice(0, 100));
+    }
+    if (msg.startsWith('bestmove') && !resolved) {
+      resolved = true;
+      log('OK bestmove received: ' + msg, 'ok');
+      log('\n== ALL TESTS PASSED ==', 'ok');
+    }
+  };
+
+  sf.postMessage('uci');
+  sf.postMessage('isready');
+  sf.postMessage('position startpos');
+  sf.postMessage('go depth 12');
+
+  setTimeout(() => {
+    if (!gotUciOk) log('FAIL no uciok after 10s', 'err');
+    if (!resolved) log('FAIL no bestmove after 30s', 'err');
+  }, 30000);
+}
+run();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header>
+  <h1>Chess Bridge</h1>
+  <div class="color-toggle">
+    <label><input type="radio" name="color" value="w"> White</label>
+    <label><input type="radio" name="color" value="b"> Black</label>
+  </div>
+  <button id="reset">Reset</button>
+</header>
+
+<main>
+  <div id="status" class="status">Idle — open a game on chess.com</div>
+
+  <section id="suggestion" class="suggestion hidden">
+    <div class="label">Play</div>
+    <div class="move-san"></div>
+    <div class="move-uci"></div>
+    <div class="move-meta"></div>
+    <button id="copy">Copy UCI</button>
+  </section>
+
+  <section class="log">
+    <div class="label">Log</div>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script src="panel.js"></script>
+</body>
+</html>
