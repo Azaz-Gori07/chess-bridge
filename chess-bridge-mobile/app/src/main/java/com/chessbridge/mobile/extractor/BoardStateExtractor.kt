@@ -28,6 +28,18 @@ data class NodeRect(
     val centerY: Int get() = (top + bottom) / 2
     val exactCenterX: Float get() = (left + right) / 2f
     val exactCenterY: Float get() = (top + bottom) / 2f
+
+    fun contains(other: NodeRect): Boolean {
+        if (other.isEmpty) return false
+        return other.left >= left && other.top >= top &&
+            other.right <= right && other.bottom <= bottom
+    }
+
+    fun intersects(other: NodeRect): Boolean {
+        if (isEmpty || other.isEmpty) return false
+        return left < other.right && right > other.left &&
+            top < other.bottom && bottom > other.top
+    }
 }
 
 data class UiNodeSnapshot(
@@ -37,6 +49,18 @@ data class UiNodeSnapshot(
     val className: String?,
     val bounds: NodeRect
 )
+
+internal object AccessibilitySnapshotCache {
+    /** Replace only the cached nodes inside [changedRegion] with [fresh]. */
+    fun mergeRegion(
+        cached: List<UiNodeSnapshot>,
+        changedRegion: NodeRect,
+        fresh: List<UiNodeSnapshot>
+    ): List<UiNodeSnapshot> {
+        if (changedRegion.isEmpty) return fresh
+        return cached.filterNot { changedRegion.contains(it.bounds) } + fresh
+    }
+}
 
 object BoardStateExtractor {
     private const val DEBOUNCE_MS = 200L
@@ -323,7 +347,7 @@ object BoardStateExtractor {
         return "$file$rank"
     }
 
-    private fun findBoardBounds(nodes: List<UiNodeSnapshot>): NodeRect? {
+    internal fun findBoardBounds(nodes: List<UiNodeSnapshot>): NodeRect? {
         val byId = nodes.firstOrNull { n ->
             val id = n.viewId?.lowercase(Locale.ROOT).orEmpty()
             val cls = n.className?.lowercase(Locale.ROOT).orEmpty()

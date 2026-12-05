@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.chessbridge.mobile.data.BoardStateRepository
 import com.chessbridge.mobile.data.BridgeMode
 import com.chessbridge.mobile.data.BridgeState
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 
 sealed class MainUiEvent {
     data object RequestOverlayPermission : MainUiEvent()
@@ -90,6 +92,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         BoardStateRepository.appendLog("Engine started")
         startOverlayIfPermitted()
         shizukuController.startMode()
+
+        // Pre-warm Stockfish immediately so the first board update does not pay JNI init cost.
+        viewModelScope.launch {
+            val ready = StockfishEngine.ensureInitialized(appCtx)
+            if (BoardStateRepository.engineRunning.value) {
+                BoardStateRepository.appendLog(
+                    if (ready) {
+                        "Stockfish pre-warmed (depth 14, 500ms cap)"
+                    } else {
+                        "Stockfish pre-warm failed"
+                    }
+                )
+            }
+        }
     }
 
     private fun stopEngine() {

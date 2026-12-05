@@ -1,5 +1,6 @@
 package com.chessbridge.mobile.extractor
 
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.chessbridge.mobile.chess.ShadowGameManager
@@ -49,6 +50,7 @@ class FullLoopIntegrationTest {
         assertEquals(PlayerColor.WHITE, BoardStateRepository.playerColor.value)
 
         var plies = 0
+        var maxLatencyMs = 0L
         while (plies < 40 && !realBoard.isMated && !realBoard.isDraw) {
             // Wait for Stockfish suggestion on White's turn
             var suggestion: BridgeState.Suggestion? = null
@@ -61,7 +63,8 @@ class FullLoopIntegrationTest {
                 delay(100)
             }
             assertTrue("Timed out waiting for suggestion at ply $plies", suggestion != null)
-            assertTrue("Stockfish latency >= 1500ms: ${suggestion!!.elapsedMs}", suggestion.elapsedMs < 1500L)
+            maxLatencyMs = maxOf(maxLatencyMs, suggestion!!.elapsedMs)
+            assertTrue("Stockfish latency >= 800ms: ${suggestion.elapsedMs}", suggestion.elapsedMs < 800L)
 
             // User plays suggested move
             val from = Square.fromValue(suggestion.from.uppercase())
@@ -99,5 +102,7 @@ class FullLoopIntegrationTest {
 
         assertEquals(realBoard.fen, coordinator.shadowGame.currentFen())
         assertTrue("Expected >= 10 plies played, got $plies", plies >= 10)
+        Log.i("FullLoopIntegrationTest", "plies=$plies maxLatency=${maxLatencyMs}ms")
+        assertTrue("Expected max latency < 800ms, got ${maxLatencyMs}ms", maxLatencyMs < 800L)
     }
 }

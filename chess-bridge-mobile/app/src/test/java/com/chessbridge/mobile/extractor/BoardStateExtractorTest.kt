@@ -1,7 +1,9 @@
 package com.chessbridge.mobile.extractor
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BoardStateExtractorTest {
@@ -27,6 +29,36 @@ class BoardStateExtractorTest {
 
         val e2Rect = NodeRect(410, 710, 490, 790)
         assertEquals("e2", BoardStateExtractor.mapBoundsToSquare(e2Rect, board, whiteBottom = true))
+    }
+
+    @Test
+    fun incrementalMergeReplacesOnlyChangedRegion() {
+        val clock = UiNodeSnapshot(
+            text = "00:12",
+            contentDescription = null,
+            viewId = "clock",
+            className = "android.widget.TextView",
+            bounds = NodeRect(0, 0, 200, 50)
+        )
+        val stalePiece = UiNodeSnapshot(
+            text = null,
+            contentDescription = "White Pawn on e2",
+            viewId = null,
+            className = "android.widget.ImageView",
+            bounds = NodeRect(400, 700, 500, 800)
+        )
+        val freshPiece = stalePiece.copy(contentDescription = "White Pawn on e4")
+
+        val merged = AccessibilitySnapshotCache.mergeRegion(
+            cached = listOf(clock, stalePiece),
+            changedRegion = NodeRect(350, 650, 550, 850),
+            fresh = listOf(freshPiece)
+        )
+
+        assertEquals(2, merged.size)
+        assertTrue(merged.contains(clock))
+        assertTrue(merged.contains(freshPiece))
+        assertFalse(merged.contains(stalePiece))
     }
 
     @Test

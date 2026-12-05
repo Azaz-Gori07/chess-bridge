@@ -23,15 +23,18 @@ data class StockfishAnalysis(
 object StockfishEngine {
     private const val TAG = "StockfishEngine"
     private const val NNUE_ASSET = "nn-1a298aa575a0.nnue"
-    private const val DEFAULT_DEPTH = 16
-    private const val DEFAULT_MOVETIME_MS = 1200L
+    private const val DEFAULT_DEPTH = 14
+    private const val DEFAULT_MOVETIME_MS = 500L
+    private const val HARD_STOP_GRACE_MS = 500L
 
     private val workerExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "StockfishWorker").apply { isDaemon = true }
     }
     private val workerDispatcher = workerExecutor.asCoroutineDispatcher()
     private val mutex = Mutex()
-    private val generation = AtomicLong(0L)
+    private val stateLock = Any()
+    private val sessionGeneration = AtomicLong(0L)
+    private val searchGeneration = AtomicLong(0L)
 
     @Volatile
     private var initialized = false
@@ -43,6 +46,7 @@ object StockfishEngine {
     suspend fun ensureInitialized(context: Context): Boolean = withContext(workerDispatcher) {
         mutex.withLock {
             if (initialized) return@withLock true
+            val mySession = sessionGeneration.get()
             val appCtx = context.applicationContext
             val nnueFile = File(appCtx.filesDir, NNUE_ASSET)
             if (!nnueFile.exists() || nnueFile.length() < 1_000_000L) {
@@ -50,26 +54,46 @@ object StockfishEngine {
                     nnueFile.outputStream().use { output -> input.copyTo(output) }
                 }
             }
+            if (mySession != sessionGeneration.get()) return@withLock false
 
             if (!StockfishJni.nativeStart(appCtx.filesDir.absolutePath)) {
                 return@withLock false
             }
+            if (mySession != sessionGeneration.get()) {
+                StockfishJni.nativeStop()
+                return@withLock false
+            }
+
             StockfishJni.nativeSendCommand("uci")
-            if (!awaitToken("uciok", 10_000L)) {
+            if (!awaitToken("uciok", 10_000L, mySession)) {
+                StockfishJni.nativeStop()
                 return@withLock false
             }
             StockfishJni.nativeSendCommand("setoption name EvalFile value ${nnueFile.absolutePath}")
             StockfishJni.nativeSendCommand("setoption name Threads value 2")
             StockfishJni.nativeSendCommand("setoption name Hash value 32")
             StockfishJni.nativeSendCommand("isready")
-            val ready = awaitToken("readyok", 15_000L)
-            initialized = ready
-            ready
+            val ready = awaitToken("readyok", 15_000L, mySession)
+
+            val committed = synchronized(stateLock) {
+                if (mySession != sessionGeneration.get()) {
+                    false
+                } else {
+                    initialized = ready
+                    true
+                }
+            }
+            if (!committed) return@withLock false
+            if (!ready) {
+                StockfishJni.nativeStop()
+                return@withLock false
+            }
+            true
         }
     }
 
     fun cancelActiveSearch() {
-        generation.incrementAndGet()
+        searchGeneration.incrementAndGet()
         if (initialized) {
             StockfishJni.nativeSendCommand("stop")
         }
@@ -82,13 +106,13 @@ object StockfishEngine {
         maxMoveTimeMs: Long = DEFAULT_MOVETIME_MS
     ): StockfishAnalysis? {
         if (!ensureInitialized(context)) return null
-        val myGen = generation.incrementAndGet()
+        val mySearch = searchGeneration.incrementAndGet()
         // Interrupt any active search immediately before acquiring the worker mutex
         StockfishJni.nativeSendCommand("stop")
 
         return withContext(workerDispatcher) {
             mutex.withLock {
-                if (myGen != generation.get()) return@withLock null
+                if (mySearch != searchGeneration.get()) return@withLock null
                 drainOutput()
 
                 val start = System.currentTimeMillis()
@@ -103,10 +127,14 @@ object StockfishEngine {
                 var lastDepth = 0
                 var lastCp: Int? = null
                 var lastMate: Int? = null
-                val deadline = start + maxOf(maxMoveTimeMs + 3000L, 10_000L)
+                val deadline = if (maxMoveTimeMs > 0L) {
+                    start + maxMoveTimeMs + HARD_STOP_GRACE_MS
+                } else {
+                    start + 10_000L
+                }
 
                 while (System.currentTimeMillis() < deadline) {
-                    if (myGen != generation.get()) {
+                    if (mySearch != searchGeneration.get()) {
                         StockfishJni.nativeSendCommand("stop")
                         drainUntilBestmove(1000L)
                         return@withLock null
@@ -141,22 +169,28 @@ object StockfishEngine {
                         )
                     }
                 }
+
+                // movetime is a hard cap: never leave a search running past the deadline.
+                StockfishJni.nativeSendCommand("stop")
+                drainUntilBestmove(HARD_STOP_GRACE_MS)
                 null
             }
         }
     }
 
     fun release() {
-        generation.incrementAndGet()
-        if (initialized) {
-            StockfishJni.nativeStop()
+        sessionGeneration.incrementAndGet()
+        searchGeneration.incrementAndGet()
+        synchronized(stateLock) {
             initialized = false
         }
+        StockfishJni.nativeStop()
     }
 
-    private fun awaitToken(token: String, timeoutMs: Long): Boolean {
+    private fun awaitToken(token: String, timeoutMs: Long, session: Long): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
+            if (session != sessionGeneration.get()) return false
             val line = StockfishJni.nativeReadLine(100L) ?: continue
             if (line == token) return true
         }
