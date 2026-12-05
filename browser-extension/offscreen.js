@@ -4,8 +4,9 @@ let engine = null;
 let engineReady = false;
 let queue = [];
 let searching = false;
-let pendingCb = null;
+let pendingTask = null;
 let currentInfo = {};
+let activeGeneration = 0;
 
 function initEngine() {
   if (engine) return;
@@ -38,40 +39,60 @@ function handleMessage(e) {
   if (searching && msg.startsWith('bestmove')) {
     console.log('[offscreen]', msg);
     const bestmove = msg.split(/\s+/)[1];
-    const cb = pendingCb;
+    const task = pendingTask;
     const info = currentInfo;
-    pendingCb = null;
+    pendingTask = null;
     currentInfo = {};
     searching = false;
-    if (cb) cb(bestmove, info);
+    if (task && task.generation === activeGeneration) {
+      chrome.runtime.sendMessage({
+        type: 'MOVES_FROM_OFFSCREEN',
+        bestmove,
+        info,
+        fen: task.fen,
+        generation: task.generation
+      }).catch(() => {});
+    }
     processQueue();
   }
 }
 
-function startSearch(fen, depth, cb) {
+function startSearch(task) {
   searching = true;
-  pendingCb = cb;
+  pendingTask = task;
   currentInfo = {};
-  engine.postMessage('position fen ' + fen);
-  engine.postMessage('go depth ' + depth);
+  engine.postMessage('position fen ' + task.fen);
+  engine.postMessage('go depth ' + task.depth);
 }
 
 function processQueue() {
   if (searching || queue.length === 0 || !engineReady) return;
   const task = queue.shift();
-  startSearch(task.fen, task.depth, (bestmove, info) => {
-    chrome.runtime.sendMessage({
-      type: 'MOVES_FROM_OFFSCREEN',
-      bestmove,
-      info
-    }).catch(() => {});
-  });
+  if (task.generation !== activeGeneration) {
+    processQueue();
+    return;
+  }
+  startSearch(task);
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg.type !== 'GET_MOVE') return;
+  if (!msg || typeof msg.type !== 'string') return false;
+  if (msg.type === 'STOP_SEARCH') {
+    activeGeneration++;
+    queue = [];
+    pendingTask = null;
+    if (engine && searching) {
+      engine.postMessage('stop');
+    }
+    return false;
+  }
+  if (msg.type !== 'GET_MOVE') return false;
   initEngine();
-  queue.push({ fen: msg.fen, depth: msg.depth || 16 });
+  if (typeof msg.generation === 'number') {
+    activeGeneration = msg.generation;
+  }
+  queue = queue.filter((t) => t.generation === activeGeneration);
+  queue.push({ fen: msg.fen, depth: msg.depth || 16, generation: activeGeneration });
   const waitReady = () => {
     if (engineReady) processQueue();
     else setTimeout(waitReady, 50);

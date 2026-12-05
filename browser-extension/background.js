@@ -4,46 +4,55 @@ importScripts('lib/chess.min.js');
 const INITIAL_BOARD = new Chess().board();
 
 let game = new Chess();
-let myColor = 'w';
+let myColor = null;
 let lastFen = game.fen();
 let lastSuggestedMove = null;
+let lastAnalyzedFen = null;
 let offscreenReady = false;
 let pendingMoveCallback = null;
 let gameGeneration = 0;
 
-// ---------- storage ----------
-chrome.storage.local.get(['myColor'], (res) => {
-  if (res.myColor === 'w' || res.myColor === 'b') myColor = res.myColor;
-});
+function setDetectedColor(color) {
+  if (color === myColor) return;
+  myColor = color;
+  chrome.storage.local.set({ detectedColor: color });
+  broadcast({ type: 'COLOR_DETECTED', color });
+}
+
+function cancelPendingSearch() {
+  pendingMoveCallback = null;
+  chrome.runtime.sendMessage({ type: 'STOP_SEARCH' }).catch(() => {});
+}
+
+function resetGameState(statusText) {
+  gameGeneration++;
+  cancelPendingSearch();
+  game = new Chess();
+  lastFen = game.fen();
+  lastSuggestedMove = null;
+  lastAnalyzedFen = null;
+  setDetectedColor(null);
+  broadcast({ type: 'STATUS', text: statusText });
+}
 
 // ---------- message router ----------
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string') return false;
   switch (msg.type) {
-    case 'SET_COLOR':
-      if (msg.color === 'w' || msg.color === 'b') {
-        myColor = msg.color;
-        chrome.storage.local.set({ myColor });
-        broadcast({ type: 'STATUS', text: 'You are ' + (myColor === 'w' ? 'White' : 'Black') });
-        if (!game.game_over() && game.turn() === myColor) requestEngineMove();
-      }
-      break;
-
     case 'RESET_GAME':
-      gameGeneration++;
-      pendingMoveCallback = null;
-      game = new Chess();
-      lastFen = game.fen();
-      lastSuggestedMove = null;
-      broadcast({ type: 'STATUS', text: 'Game reset. Waiting for first move...' });
+      resetGameState('Game reset. Waiting for first move...');
       break;
 
     case 'BOARD_UPDATE':
-      handleBoardUpdate(msg.map);
+      handleBoardUpdate(msg.map, msg.flipped);
       break;
 
     case 'MOVES_FROM_OFFSCREEN':
-      if (pendingMoveCallback) {
+      if (
+        pendingMoveCallback &&
+        msg.generation === gameGeneration &&
+        msg.fen === game.fen()
+      ) {
         const cb = pendingMoveCallback;
         pendingMoveCallback = null;
         cb(msg.bestmove, msg.info);
@@ -54,21 +63,62 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // ---------- core loop ----------
-function handleBoardUpdate(map) {
+function handleBoardUpdate(map, flipped) {
   if (!map) return;
+
+  // Handle SPA new-game reset when board jumps back to starting position
+  if (game.history().length > 0 && boardMatches(INITIAL_BOARD, map)) {
+    resetGameState('New game detected. Waiting for first move...');
+  }
+
+  // Tier 1: DOM flip detection
+  const prevColor = myColor;
+  if (flipped === true) {
+    setDetectedColor('b');
+  } else if (flipped === false) {
+    setDetectedColor('w');
+  }
+
   const mv = findMove(game, map);
   if (!mv) {
-    // Handle SPA new-game reset when board jumps back to starting position
-    if (game.history().length > 0 && boardMatches(INITIAL_BOARD, map)) {
-      gameGeneration++;
-      pendingMoveCallback = null;
-      game = new Chess();
-      lastFen = game.fen();
-      lastSuggestedMove = null;
-      broadcast({ type: 'STATUS', text: 'New game detected. Waiting for first move...' });
+    // At startpos, handle initial color detection and turn dispatch
+    if (game.history().length === 0 && boardMatches(INITIAL_BOARD, map)) {
+      if (myColor === null) {
+        // Tier 2 fallback: at startpos without flip info, assume White moves first
+        setDetectedColor('w');
+      }
+      if (myColor === 'w' && !game.game_over() && lastAnalyzedFen !== game.fen()) {
+        requestEngineMove();
+      } else if (myColor === 'b' && (myColor !== prevColor || lastAnalyzedFen === game.fen())) {
+        gameGeneration++;
+        cancelPendingSearch();
+        lastAnalyzedFen = null;
+        lastSuggestedMove = null;
+        broadcast({ type: 'WAITING', text: 'Waiting for opponent...', fen: game.fen() });
+      }
+      return;
+    }
+
+    // If user manually flipped the board mid-game, re-evaluate active turn
+    if (myColor && myColor !== prevColor && !game.game_over()) {
+      if (game.turn() === myColor) {
+        requestEngineMove();
+      } else {
+        gameGeneration++;
+        cancelPendingSearch();
+        lastSuggestedMove = null;
+        broadcast({ type: 'WAITING', text: 'Waiting for opponent...', fen: game.fen() });
+      }
     }
     return;                     // no change, or mid-animation
   }
+
+  // Tier 2: First-move inference when flipped is undefined or color not yet detected
+  if (game.history().length === 0 && (flipped === undefined || myColor === null)) {
+    // If White moved first (Black pieces to move next), infer player is Black
+    setDetectedColor(mv.color === 'w' ? 'b' : 'w');
+  }
+
   game.move(mv);
   const fen = game.fen();
   if (fen === lastFen) return;
@@ -78,6 +128,8 @@ function handleBoardUpdate(map) {
   broadcast({ type: 'MOVE_APPLIED', san: mv.san, turn: game.turn(), fen });
 
   if (game.game_over()) {
+    gameGeneration++;
+    cancelPendingSearch();
     broadcast({
       type: 'GAME_OVER',
       text: game.in_checkmate() ? 'Checkmate' : 'Draw',
@@ -89,6 +141,7 @@ function handleBoardUpdate(map) {
   if (game.turn() === myColor) {
     requestEngineMove();
   } else {
+    cancelPendingSearch();
     lastSuggestedMove = null;
     broadcast({ type: 'WAITING', text: 'Waiting for opponent...', fen });
   }
@@ -96,7 +149,8 @@ function handleBoardUpdate(map) {
 
 async function requestEngineMove() {
   const fen = game.fen();
-  const reqGen = gameGeneration;
+  lastAnalyzedFen = fen;
+  const reqGen = ++gameGeneration;
   try {
     await ensureOffscreen();
   } catch (e) {
@@ -140,7 +194,7 @@ async function requestEngineMove() {
     });
   };
 
-  chrome.runtime.sendMessage({ type: 'GET_MOVE', fen, depth: 16 }).catch(() => {});
+  chrome.runtime.sendMessage({ type: 'GET_MOVE', fen, depth: 16, generation: reqGen }).catch(() => {});
 }
 
 // ---------- offscreen ----------

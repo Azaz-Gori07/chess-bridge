@@ -22,8 +22,11 @@ header {
   flex-wrap: wrap;
 }
 header h1 { font-size: 14px; margin: 0; flex: 1; }
-.color-toggle { display: flex; gap: 10px; font-size: 12px; }
-.color-toggle label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+#colorStatus {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
 #reset {
   background: transparent; color: var(--text);
   border: 1px solid #3a3f4a; border-radius: 4px;

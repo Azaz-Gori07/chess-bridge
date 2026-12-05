@@ -9,7 +9,7 @@
       },
       readBoard(el) {
         const map = {};
-        const pieces = el.querySelectorAll('.piece');
+        const pieces = el.querySelectorAll('.piece, [data-piece]');
         for (const pieceEl of pieces) {
           const rawClass = typeof pieceEl.className === 'string'
             ? pieceEl.className
@@ -17,13 +17,35 @@
           const classes = rawClass.split(/\s+/);
           const sqCls = classes.find(c => /^square-\d{2}$/.test(c));
           const pcCls = classes.find(c => /^[wb][pnbrqk]$/i.test(c));
-          if (!sqCls || !pcCls) continue;
-          const raw = sqCls.slice(7);              // "52"
-          const fileDigit = parseInt(raw[0], 10);  // 1..8 -> a..h
-          const rankDigit = raw[1];                // 1..8
-          if (fileDigit < 1 || fileDigit > 8 || rankDigit < '1' || rankDigit > '8') continue;
-          const file = 'abcdefgh'[fileDigit - 1];
-          map[file + rankDigit] = pcCls.toLowerCase();
+          const dataPiece = pieceEl.getAttribute('data-piece');
+          const dataSquare = pieceEl.getAttribute('data-square');
+
+          const piece = pcCls
+            ? pcCls.toLowerCase()
+            : (dataPiece && /^[wb][pnbrqk]$/i.test(dataPiece) ? dataPiece.toLowerCase() : null);
+          if (!piece) continue;
+
+          let sq = null;
+          if (sqCls) {
+            const raw = sqCls.slice(7);              // "52"
+            const fileDigit = parseInt(raw[0], 10);  // 1..8 -> a..h
+            const rankDigit = raw[1];                // 1..8
+            if (fileDigit >= 1 && fileDigit <= 8 && rankDigit >= '1' && rankDigit <= '8') {
+              sq = 'abcdefgh'[fileDigit - 1] + rankDigit;
+            }
+          } else if (dataSquare) {
+            if (/^\d{2}$/.test(dataSquare)) {
+              const fileDigit = parseInt(dataSquare[0], 10);
+              const rankDigit = dataSquare[1];
+              if (fileDigit >= 1 && fileDigit <= 8 && rankDigit >= '1' && rankDigit <= '8') {
+                sq = 'abcdefgh'[fileDigit - 1] + rankDigit;
+              }
+            } else if (/^[a-h][1-8]$/i.test(dataSquare)) {
+              sq = dataSquare.toLowerCase();
+            }
+          }
+          if (!sq) continue;
+          map[sq] = piece;
         }
         return map;
       },
@@ -61,8 +83,8 @@
   };
   window.__readBoard = window.__chessBridgeReadBoard;
 
-  function boardHash(map) {
-    return Object.keys(map).sort().map(k => k + ':' + map[k]).join(',');
+  function boardHash(map, flipped) {
+    return (flipped ? 'F|' : 'N|') + Object.keys(map).sort().map(k => k + ':' + map[k]).join(',');
   }
 
   function attachObserver() {
@@ -94,13 +116,14 @@
     if (!attachObserver()) return;
     const map = adapter.readBoard(el);
     if (!map || Object.keys(map).length === 0) return;
-    const hash = boardHash(map);
+    const flipped = adapter.getFlipped(el);
+    const hash = boardHash(map, flipped);
     if (hash === lastHash) return;
     lastHash = hash;
     chrome.runtime.sendMessage({
       type: 'BOARD_UPDATE',
       map,
-      flipped: adapter.getFlipped(el),
+      flipped,
       site: host
     }).catch(() => {});
 
@@ -111,13 +134,14 @@
       if (!currentEl || currentEl !== el) return;
       const retryMap = adapter.readBoard(currentEl);
       if (!retryMap || Object.keys(retryMap).length === 0) return;
-      const retryHash = boardHash(retryMap);
+      const retryFlipped = adapter.getFlipped(currentEl);
+      const retryHash = boardHash(retryMap, retryFlipped);
       if (retryHash === lastHash) return;
       lastHash = retryHash;
       chrome.runtime.sendMessage({
         type: 'BOARD_UPDATE',
         map: retryMap,
-        flipped: adapter.getFlipped(currentEl),
+        flipped: retryFlipped,
         site: host
       }).catch(() => {});
     }, 400);

@@ -1,29 +1,26 @@
 const $status = document.getElementById('status');
+const $colorStatus = document.getElementById('colorStatus');
 const $suggestion = document.getElementById('suggestion');
 const $san = document.querySelector('.move-san');
 const $uci = document.querySelector('.move-uci');
 const $meta = document.querySelector('.move-meta');
 const $log = document.getElementById('log');
 
-// Load saved color
-chrome.storage.local.get(['myColor'], (res) => {
-  const val = res.myColor || 'w';
-  const radio = document.querySelector(`input[name="color"][value="${val}"]`);
-  if (radio) radio.checked = true;
-});
-
-document.querySelectorAll('input[name="color"]').forEach(radio => {
-  radio.addEventListener('change', (e) => {
-    if (e.target.checked) {
-      chrome.runtime.sendMessage({ type: 'SET_COLOR', color: e.target.value }).catch(() => {});
-    }
-  });
-});
+function renderColorStatus(color) {
+  if (color === 'w') {
+    $colorStatus.textContent = 'Detected: White';
+  } else if (color === 'b') {
+    $colorStatus.textContent = 'Detected: Black';
+  } else {
+    $colorStatus.textContent = 'Auto-detecting color...';
+  }
+}
 
 document.getElementById('reset').addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'RESET_GAME' }).catch(() => {});
   $log.innerHTML = '';
   hideSuggestion();
+  renderColorStatus(null);
   setStatus('Reset. Waiting for next move...');
 });
 
@@ -36,6 +33,9 @@ document.getElementById('copy').addEventListener('click', () => {
 
 chrome.runtime.onMessage.addListener((msg) => {
   switch (msg.type) {
+    case 'COLOR_DETECTED':
+      renderColorStatus(msg.color);
+      break;
     case 'MOVE_APPLIED':
       log(`Move: ${msg.san} → turn ${msg.turn === 'w' ? 'White' : 'Black'}`);
       break;
@@ -94,7 +94,8 @@ function log(text) {
 }
 
 // Restore last state on panel open
-chrome.storage.local.get(['lastPanelState'], (res) => {
+chrome.storage.local.get(['lastPanelState', 'detectedColor'], (res) => {
+  renderColorStatus(res.detectedColor || null);
   const s = res.lastPanelState;
   if (!s) return;
   if (s.type === 'SUGGESTION') {

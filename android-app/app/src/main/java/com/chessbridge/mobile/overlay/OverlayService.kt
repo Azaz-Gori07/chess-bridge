@@ -27,6 +27,7 @@ import androidx.core.app.NotificationCompat
 import com.chessbridge.mobile.R
 import com.chessbridge.mobile.data.BoardStateRepository
 import com.chessbridge.mobile.data.BridgeState
+import com.chessbridge.mobile.engine.StockfishEngine
 import com.chessbridge.mobile.extractor.GameCoordinator
 import com.chessbridge.mobile.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
@@ -106,7 +107,7 @@ class OverlayService : Service() {
         serviceScope.cancel()
         gameCoordinator?.detach()
         gameCoordinator = null
-        // The engine outlives this service; MainViewModel releases it only on Stop Engine.
+        StockfishEngine.release()
         detachOverlay()
         BoardStateRepository.appendLog("OverlayService stopped")
         super.onDestroy()

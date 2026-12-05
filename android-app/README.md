@@ -22,7 +22,7 @@ Do **NOT** use this on rated online games — using engine assistance in rated g
 
 ## Project Layout
 ```
-android-app/
+chess-bridge-mobile/
 ├── app/src/main/
 │   ├── cpp/                    # Stockfish C++ source, CMakeLists.txt, stockfish_jni.cpp
 │   ├── assets/
