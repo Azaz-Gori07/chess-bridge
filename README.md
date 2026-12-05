@@ -3,6 +3,9 @@
 A Chrome MV3 extension that relays Stockfish move suggestions to a side panel
 while you play a game manually in the browser.
 
+The native Android companion (Shizuku + Accessibility, no root/injection) lives
+in [`chess-bridge-mobile/`](chess-bridge-mobile/README.md).
+
 ## ⚠️ Important
 Do NOT use this on rated online games — it violates TOS on chess.com and
 lichess and will get your account banned. Use it only on:

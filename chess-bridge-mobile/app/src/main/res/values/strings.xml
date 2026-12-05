@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Chess Bridge Mobile</string>
+    <string name="accessibility_service_description">Streams live Chess.com board state in memory (no OCR or XML dumps) for local Stockfish suggestions.</string>
+</resources>
