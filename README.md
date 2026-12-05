@@ -3,8 +3,11 @@
 A Chrome MV3 extension that relays Stockfish move suggestions to a side panel
 while you play a game manually in the browser.
 
-The native Android companion (Shizuku + Accessibility, no root/injection) lives
-in [`chess-bridge-mobile/`](chess-bridge-mobile/README.md).
+## Repository layout
+
+- [`browser-extension/`](browser-extension/) — Chrome MV3 extension.
+- [`android-app/`](android-app/README.md) — native Android companion
+  (Shizuku + Accessibility, no root/injection).
 
 ## ⚠️ Important
 Do NOT use this on rated online games — it violates TOS on chess.com and
@@ -15,9 +18,9 @@ lichess and will get your account banned. Use it only on:
 - Local test boards
 
 ## Install (dev)
-1. Dependencies are already included in this folder (`lib/chess.min.js`, `stockfish.js`, `stockfish.wasm`), or download them per DEPENDENCIES below.
+1. Dependencies are already included in the `browser-extension/` folder (`lib/chess.min.js`, `stockfish.js`, `stockfish.wasm`), or download them per DEPENDENCIES below.
 2. Open `chrome://extensions` → enable **Developer mode**.
-3. Click **Load unpacked** → select `chess-bridge/`.
+3. Click **Load unpacked** → select `browser-extension/`.
 4. Open chess.com, start an unrated bot game or analysis board, and click the extension icon to open the side panel.
 5. Toggle **White** or **Black** to match the color you're playing.
 6. Play each suggested move manually.
@@ -28,7 +31,7 @@ lichess and will get your account banned. Use it only on:
 
 ## Troubleshooting
 - "No suggestion appears": check the board is scrolled into view; open the service worker DevTools for logs.
-- "Offscreen error": reload the extension and ensure `stockfish.js` and `stockfish.wasm` exist in the project root.
+- "Offscreen error": reload the extension and ensure `stockfish.js` and `stockfish.wasm` exist in `browser-extension/`.
 - "Out of sync": click **Reset**, then start a fresh position or play one move from the starting position.
 
 ## Known limitations
